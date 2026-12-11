@@ -830,15 +830,6 @@ object RewardedInterstitialAdManager {
     }
 }
 
-fun Context.findActivity(): android.app.Activity? {
-    var ctx: Context? = this
-    while (ctx is android.content.ContextWrapper) {
-        if (ctx is android.app.Activity) return ctx
-        ctx = ctx.baseContext
-    }
-    return null
-}
-
 /**
  * Opt-in screen shown BEFORE any rewarded ad (AdMob "Rewards implementation - User choice").
  * It says what the reward is, that watching is optional, and gives a clear "No thanks" option.
