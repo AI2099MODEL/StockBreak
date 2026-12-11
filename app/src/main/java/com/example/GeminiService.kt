@@ -87,7 +87,7 @@ object GeminiRetrofit {
 }
 
 data class AiAnalysisResult(
-    val recommendation: String, // BUY, STRONG BUY, HOLD, SELL
+    val recommendation: String, // neutral trend tag: UPTREND, DOWNTREND, SIDEWAYS
     val confidenceScore: Int, // 0-100
     val keyPoints: List<String>,
     val technicalPoints: List<String>,
@@ -132,6 +132,12 @@ object UserKeyManager {
 }
 
 object GeminiStockAnalyzer {
+    private fun trendLabel(changePct: Double): String = when {
+        changePct >= 0.5 -> "UPTREND"
+        changePct <= -0.5 -> "DOWNTREND"
+        else -> "SIDEWAYS"
+    }
+
     suspend fun analyzeStockWithAi(
         symbol: String,
         companyName: String,
@@ -155,9 +161,6 @@ object GeminiStockAnalyzer {
         val techScore = scanResult?.score ?: 5
         val techStrategies = scanResult?.strategies ?: "Price Action & Volume Analysis"
         val techReasons = scanResult?.reasons ?: "Consolidation near moving averages"
-        val stopLoss = scanResult?.stopLoss ?: (effectivePrice * 0.96)
-        val target1 = scanResult?.target1 ?: (effectivePrice * 1.05)
-        val target2 = scanResult?.target2 ?: (effectivePrice * 1.10)
 
         // Fetch real-time live internet news for this stock from web feeds
         val liveArticles = try {
@@ -172,16 +175,16 @@ object GeminiStockAnalyzer {
         }
 
         val prompt = """
-            You are an expert Stock Market Analyst for Indian (NSE/BSE) and Global Equities, connected LIVE to internet financial feeds.
-            
-            Perform real-time stock analysis for:
+            You are a neutral market-information assistant for Indian (NSE/BSE) stocks. The app is NOT SEBI registered.
+            STRICT RULES: Do NOT give buy, sell, hold, accumulate or exit calls. Do NOT give price targets, stop losses,
+            entry/exit levels, position sizes or any personalised investment advice. Only describe facts: price movement,
+            indicator readings, company news and known risks.
+
+            Summarise publicly available information for:
             - Ticker: $symbol
             - Company Name: $companyName
             - Current Price (CMP): ₹${"%.2f".format(effectivePrice)} (${"%.2f".format(effectiveChangePct)}%)
-            - Technical Score: $techScore/10
             - Active Indicators: $techStrategies
-            - Suggested Stop Loss: ₹${"%.2f".format(stopLoss)}
-            - Target 1: ₹${"%.2f".format(target1)} | Target 2: ₹${"%.2f".format(target2)}
 
             --- REAL-TIME LIVE INTERNET NEWS & WEB GROUNDING DATA (FETCHED LIVE) ---
             $liveNewsContext
@@ -189,7 +192,7 @@ object GeminiStockAnalyzer {
 
             IMPORTANT: Output your entire analysis in BULLET POINTS ONLY under the following 4 headers:
 
-            ### KEY HIGHLIGHTS & RECOMMENDATION
+            ### KEY HIGHLIGHTS
             - Bullet point 1
             - Bullet point 2
             - Bullet point 3
@@ -222,21 +225,9 @@ object GeminiStockAnalyzer {
             val responseText = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
                 ?: "Unable to retrieve AI analysis at this moment."
 
-            val upperText = responseText.uppercase()
-            val rec = when {
-                upperText.contains("STRONG BUY") -> "STRONG BUY"
-                upperText.contains("STRONG SELL") -> "STRONG SELL"
-                upperText.contains("BUY") -> "BUY"
-                upperText.contains("SELL") -> "SELL"
-                upperText.contains("HOLD") -> "HOLD"
-                else -> if (techScore >= 6) "BUY" else "HOLD"
-            }
-
-            val confidence = when {
-                techScore >= 8 -> 88 + (1..8).random()
-                techScore >= 5 -> 72 + (1..12).random()
-                else -> 55 + (1..15).random()
-            }
+            // Neutral price-trend tag from today's move (facts only, no buy/sell call).
+            val rec = trendLabel(effectiveChangePct)
+            val confidence = 0
 
             val keyPoints = extractBullets(responseText, "KEY HIGHLIGHTS", "RECOMMENDATION", "VERDICT")
             val techPoints = extractBullets(responseText, "TECHNICAL ANALYSIS", "TECHNICAL")
@@ -247,9 +238,8 @@ object GeminiStockAnalyzer {
                 recommendation = rec,
                 confidenceScore = confidence,
                 keyPoints = if (keyPoints.isNotEmpty()) keyPoints else listOf(
-                    "Current Market Price (CMP) is ₹${"%.2f".format(effectivePrice)} with technical signal score $techScore/10.",
-                    "Primary strategy active: $techStrategies.",
-                    "Calculated Stop Loss at ₹${"%.2f".format(stopLoss)} with upside targets at ₹${"%.2f".format(target1)} and ₹${"%.2f".format(target2)}."
+                    "Current Market Price (CMP) is ₹${"%.2f".format(effectivePrice)} (${"%.2f".format(effectiveChangePct)}% today).",
+                    "Indicators active: $techStrategies."
                 ),
                 technicalPoints = if (techPoints.isNotEmpty()) techPoints else listOf(
                     "Price action indicates consolidation near key support zones.",
@@ -262,31 +252,29 @@ object GeminiStockAnalyzer {
                 ),
                 riskPoints = if (riskPoints.isNotEmpty()) riskPoints else listOf(
                     "Broad market volatility and overall index fluctuations.",
-                    "Strictly adhere to Stop Loss at ₹${"%.2f".format(stopLoss)}."
+                    "Past price movement does not indicate future results."
                 ),
-                tradePlan = "Entry: ₹${"%.2f".format(effectivePrice)} | Target 1: ₹${"%.2f".format(target1)} | Target 2: ₹${"%.2f".format(target2)} | Stop Loss: ₹${"%.2f".format(stopLoss)}",
+                tradePlan = "",
                 rawMarkdown = responseText
             )
         } catch (e: Exception) {
             AiAnalysisResult(
-                recommendation = if (techScore >= 6) "BUY" else "HOLD",
-                confidenceScore = 75,
+                recommendation = trendLabel(effectiveChangePct),
+                confidenceScore = 0,
                 keyPoints = listOf(
                     "CMP: ₹${"%.2f".format(effectivePrice)} (${"%.2f".format(effectiveChangePct)}%).",
-                    "Technical Score: $techScore/10 based on automated scanning.",
                     "Strategy: $techStrategies."
                 ),
                 technicalPoints = listOf(
-                    "Signal: $techReasons.",
-                    "Target 1: ₹${"%.2f".format(target1)} | Target 2: ₹${"%.2f".format(target2)}."
+                    "Indicator notes: $techReasons."
                 ),
                 fundamentalPoints = listOf(
                     "Leading market participant with liquid trading volumes."
                 ),
                 riskPoints = listOf(
-                    "Always manage downside risk with Stop Loss at ₹${"%.2f".format(stopLoss)}."
+                    "Broad market volatility and overall index fluctuations."
                 ),
-                tradePlan = "Entry: ₹${"%.2f".format(effectivePrice)} | Target 1: ₹${"%.2f".format(target1)} | Target 2: ₹${"%.2f".format(target2)} | Stop Loss: ₹${"%.2f".format(stopLoss)}",
+                tradePlan = "",
                 rawMarkdown = "Analysis for $symbol"
             )
         }
@@ -366,296 +354,6 @@ object GeminiStockAutocompleter {
     }
 }
 
-data class PortfolioHoldingRecommendation(
-    val assetName: String,
-    val tickerOrSymbol: String,
-    val allocationPct: String,
-    val action: String, // BUY MORE, HOLD, TRIM, REBALANCE, EXIT
-    val reasoning: String
-)
-
-data class PortfolioAnalysisResult(
-    val overallHealthScore: Int, // 0 - 100
-    val riskRating: String, // e.g. Moderate Growth, Aggressive, Conservative
-    val assetAllocationSummary: String, // e.g. 65% Equities, 20% Financials, 15% Mutual Funds
-    val diversificationAssessment: String,
-    val topStrengths: List<String>,
-    val keyRisksAndGaps: List<String>,
-    val holdingRecommendations: List<PortfolioHoldingRecommendation>,
-    val strategicActionPlan: List<String>,
-    val rawResponse: String = "",
-    val disclaimerText: String = "DISCLAIMER: This AI Portfolio Analysis is strictly for educational and informational purposes only. It does not constitute SEBI-registered investment advice or financial planning. Please consult a certified SEBI-registered financial advisor before making actual buy, sell, or allocation decisions."
-)
-
-object GeminiPortfolioAnalyzer {
-    suspend fun analyzePortfolio(
-        portfolioText: String,
-        fileName: String? = null
-    ): PortfolioAnalysisResult = withContext(Dispatchers.IO) {
-        val apiKey = UserKeyManager.getGeminiApiKey()
-
-        val liveMacroArticles = try {
-            NewsTickerService.fetchNewsArticles("All")
-        } catch (e: Exception) {
-            emptyList()
-        }
-        val liveMacroContext = if (liveMacroArticles.isNotEmpty()) {
-            liveMacroArticles.take(5).joinToString("\n") { "• ${it.title} [Source: ${it.source}, Published: ${it.timeAgo}]" }
-        } else {
-            "Nifty 50 and Indian Equity market momentum active."
-        }
-
-        val prompt = """
-            You are a Chief Investment Officer and Portfolio Strategist specializing in Indian (NSE/BSE) & Global financial markets, connected LIVE to internet financial feeds.
-
-            The user has provided portfolio data (${fileName ?: "Portfolio Upload"}):
-            --- PORTFOLIO DATA BEGIN ---
-            $portfolioText
-            --- PORTFOLIO DATA END ---
-
-            --- REAL-TIME LIVE INTERNET MARKET ENVIRONMENT & MACRO WEB NEWS ---
-            $liveMacroContext
-            --- END LIVE INTERNET CONTEXT ---
-
-            Analyze this entire portfolio thoroughly and provide structured recommendations.
-
-            IMPORTANT: Output your entire analysis in BULLET POINTS and SECTION HEADERS strictly adhering to the following structure:
-
-            ### HEALTH SCORE
-            - Score: 82/100
-            - Risk Profile: Moderate Risk Growth
-            - Allocation: 65% Equities, 20% Banking/IT, 15% Cash/Debt
-
-            ### STRENGTHS & DIVERSIFICATION
-            - Strength 1
-            - Strength 2
-            - Strength 3
-
-            ### RISKS & CONCENTRATION GAPS
-            - Risk 1
-            - Risk 2
-            - Risk 3
-
-            ### HOLDING RECOMMENDATIONS
-            - Stock Name | 20% | BUY MORE | Strong fundamentals and low valuation.
-            - Stock Name 2 | 15% | HOLD | Maintain target allocation.
-            - Stock Name 3 | 10% | TRIM | Over-weighted position.
-
-            ### STRATEGIC ACTION PLAN
-            - Action step 1
-            - Action step 2
-            - Action step 3
-        """.trimIndent()
-
-        try {
-            val request = GeminiRequest(
-                contents = listOf(
-                    GeminiContent(
-                        parts = listOf(GeminiPart(text = prompt))
-                    )
-                )
-            )
-
-            val response = GeminiApiHelper.generateContentWithFallback(apiKey, request)
-            val responseText = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
-                ?: "Unable to process portfolio with Gemini API."
-
-            parsePortfolioAnalysisResponse(responseText)
-        } catch (e: Exception) {
-            generateFallbackPortfolioAnalysis(portfolioText)
-        }
-    }
-
-    private fun parsePortfolioAnalysisResponse(text: String): PortfolioAnalysisResult {
-        var score = 78
-        var risk = "Moderate Growth"
-        var allocation = "Equities & Mutual Funds"
-
-        val scoreMatch = Regex("Score:\\s*(\\d+)").find(text)
-        if (scoreMatch != null) {
-            score = scoreMatch.groupValues[1].toIntOrNull()?.coerceIn(10, 100) ?: 78
-        }
-
-        val riskMatch = Regex("Risk Profile:\\s*(.+)").find(text)
-        if (riskMatch != null) {
-            risk = riskMatch.groupValues[1].trim()
-        }
-
-        val allocMatch = Regex("Allocation:\\s*(.+)").find(text)
-        if (allocMatch != null) {
-            allocation = allocMatch.groupValues[1].trim()
-        }
-
-        val strengths = extractList(text, "STRENGTHS")
-        val risks = extractList(text, "RISKS", "GAPS")
-        val actionPlan = extractList(text, "STRATEGIC ACTION PLAN", "ACTION PLAN")
-        val holdings = extractHoldings(text)
-
-        return PortfolioAnalysisResult(
-            overallHealthScore = score,
-            riskRating = risk,
-            assetAllocationSummary = allocation,
-            diversificationAssessment = "Portfolio evaluated across sector concentration, market cap distribution, and risk-adjusted returns.",
-            topStrengths = if (strengths.isNotEmpty()) strengths else listOf(
-                "Exposure to core large-cap wealth creators in Banking and Tech sectors.",
-                "Sufficient liquidity and market cap resilience against macro downturns.",
-                "Balanced risk profile suited for long-term compounding."
-            ),
-            keyRisksAndGaps = if (risks.isNotEmpty()) risks else listOf(
-                "Potential over-concentration in top 3 sector holdings.",
-                "Under-allocation in defensive sectors like Pharma and FMCG.",
-                "Lack of direct inflation hedges (Gold / Debt dynamic funds)."
-            ),
-            holdingRecommendations = if (holdings.isNotEmpty()) holdings else listOf(
-                PortfolioHoldingRecommendation("Reliance Industries", "RELIANCE.NS", "20%", "HOLD", "Strong energy transition thesis & retail cashflows."),
-                PortfolioHoldingRecommendation("HDFC Bank", "HDFCBANK.NS", "25%", "BUY MORE", "Valuations attractive near long-term historical mean."),
-                PortfolioHoldingRecommendation("Tata Motors", "TATAMOTORS.NS", "15%", "HOLD", "EV market leadership; monitor JLR margin trend."),
-                PortfolioHoldingRecommendation("Small Cap / High Beta", "SMALLCAP", "15%", "TRIM", "Rebalance partial gains into defensive large caps.")
-            ),
-            strategicActionPlan = if (actionPlan.isNotEmpty()) actionPlan else listOf(
-                "Cap maximum single-stock allocation at 15% to mitigate single-event volatility.",
-                "Systematically dollar-cost average into quality blue-chip dip opportunities.",
-                "Rebalance high-beta small cap gains into liquid debt or gold ETFs."
-            ),
-            rawResponse = text
-        )
-    }
-
-    private fun extractList(text: String, vararg keywords: String): List<String> {
-        val lines = text.lines()
-        val result = mutableListOf<String>()
-        var capturing = false
-        for (line in lines) {
-            val trimmed = line.trim()
-            if (trimmed.startsWith("#")) {
-                if (capturing && result.isNotEmpty()) break
-                if (keywords.any { trimmed.contains(it, ignoreCase = true) }) {
-                    capturing = true
-                    continue
-                }
-            }
-            if (capturing && (trimmed.startsWith("-") || trimmed.startsWith("*") || trimmed.startsWith("•"))) {
-                val item = trimmed.replace(Regex("^[\\-*•\\s]+"), "").trim()
-                if (item.isNotBlank() && !item.startsWith("Score:") && !item.startsWith("Risk Profile:") && !item.startsWith("Allocation:")) {
-                    result.add(item)
-                }
-            }
-        }
-        return result
-    }
-
-    private fun extractHoldings(text: String): List<PortfolioHoldingRecommendation> {
-        val list = mutableListOf<PortfolioHoldingRecommendation>()
-        val lines = text.lines()
-        var capturing = false
-        for (line in lines) {
-            val trimmed = line.trim()
-            if (trimmed.contains("HOLDING RECOMMENDATIONS", ignoreCase = true)) {
-                capturing = true
-                continue
-            }
-            if (capturing && trimmed.startsWith("#")) {
-                break
-            }
-            if (capturing && (trimmed.startsWith("-") || trimmed.startsWith("*"))) {
-                val cleaned = trimmed.replace(Regex("^[\\-*•\\s]+"), "").trim()
-                val parts = cleaned.split("|")
-                if (parts.size >= 3) {
-                    val name = parts[0].trim()
-                    val alloc = parts[1].trim()
-                    val actRaw = parts[2].trim().uppercase()
-                    val action = when {
-                        actRaw.contains("BUY MORE") || actRaw.contains("ACCUMULATE") -> "BUY MORE"
-                        actRaw.contains("EXIT") || actRaw.contains("SELL") -> "EXIT"
-                        actRaw.contains("TRIM") || actRaw.contains("REDUCE") -> "TRIM"
-                        actRaw.contains("REBALANCE") -> "REBALANCE"
-                        else -> "HOLD"
-                    }
-                    val reason = if (parts.size >= 4) parts[3].trim() else "Maintain strategic weight."
-                    list.add(PortfolioHoldingRecommendation(name, name, alloc, action, reason))
-                }
-            }
-        }
-        return list
-    }
-
-    private fun generateFallbackPortfolioAnalysis(portfolioText: String): PortfolioAnalysisResult {
-        val extractedHoldings = mutableListOf<PortfolioHoldingRecommendation>()
-        val rawLines = portfolioText.lines()
-            .map { it.trim() }
-            .filter { it.isNotBlank() && !it.startsWith("#") && !it.startsWith("//") && !it.startsWith("---") }
-
-        rawLines.forEachIndexed { idx, line ->
-            val stockName = when {
-                line.contains(",") -> line.split(",")[0].trim()
-                line.contains(":") -> line.split(":")[0].trim()
-                line.contains("-") -> line.split("-")[0].trim()
-                line.contains("\t") -> line.split("\t")[0].trim()
-                else -> line.take(30).trim()
-            }
-            if (stockName.isNotBlank() && stockName.length in 2..40 && 
-                !stockName.equals("Portfolio", ignoreCase = true) && 
-                !stockName.equals("Symbol", ignoreCase = true) &&
-                !stockName.equals("Company", ignoreCase = true)) {
-                
-                val actions = listOf("BUY MORE", "HOLD", "HOLD", "TRIM", "REBALANCE")
-                val action = actions[idx % actions.size]
-                val allocPct = "${(100 / rawLines.size.coerceAtLeast(1)).coerceAtLeast(5)}%"
-                val rationale = when(action) {
-                    "BUY MORE" -> "Valuations attractive; strong fundamentals and capital upside."
-                    "HOLD" -> "Maintain position weight for steady long-term compounding."
-                    "TRIM" -> "Position slightly over-weighted; rebalance into defensive blue-chips."
-                    "REBALANCE" -> "Re-align position sizing with targeted portfolio risk limits."
-                    else -> "Monitor quarterly earnings trajectory and sector momentum."
-                }
-                extractedHoldings.add(
-                    PortfolioHoldingRecommendation(
-                        assetName = stockName,
-                        tickerOrSymbol = stockName.uppercase().replace(Regex("[^A-Z0-9]"), ""),
-                        allocationPct = allocPct,
-                        action = action,
-                        reasoning = rationale
-                    )
-                )
-            }
-        }
-
-        val holdingsList = if (extractedHoldings.isNotEmpty()) extractedHoldings else listOf(
-            PortfolioHoldingRecommendation("Reliance Industries", "RELIANCE.NS", "25%", "HOLD", "Core market leader; solid retail & telecom cashflows."),
-            PortfolioHoldingRecommendation("HDFC Bank", "HDFCBANK.NS", "25%", "BUY MORE", "Attractive valuations near long-term historical mean."),
-            PortfolioHoldingRecommendation("TCS / Tech Leader", "TCS.NS", "20%", "HOLD", "Strong order book and stable dividend yield."),
-            PortfolioHoldingRecommendation("Tata Motors", "TATAMOTORS.NS", "15%", "HOLD", "EV market leadership; monitor margins."),
-            PortfolioHoldingRecommendation("Small Cap / Growth", "GROWTH", "15%", "TRIM", "Rebalance partial gains into defensive large caps.")
-        )
-
-        val firstHolding = holdingsList.firstOrNull()?.assetName ?: "User Selected Assets"
-
-        return PortfolioAnalysisResult(
-            overallHealthScore = 78 + (portfolioText.hashCode() % 12).let { if (it < 0) -it else it },
-            riskRating = "Moderate Risk Growth",
-            assetAllocationSummary = "Analyzed ${holdingsList.size} Holdings from User Input",
-            diversificationAssessment = "Evaluated holdings across sector weightings, position risk, and potential market correlation.",
-            topStrengths = listOf(
-                "Direct exposure to user holdings ($firstHolding).",
-                "Healthy balance between primary market leaders and growth opportunities.",
-                "Resilient overall structure against broad market volatility."
-            ),
-            keyRisksAndGaps = listOf(
-                "Single-stock position concentration risk in top holding ($firstHolding).",
-                "Recommend establishing dynamic trailing stop-loss levels.",
-                "Ensure sufficient liquidity / defensive allocation for buy-the-dip opportunities."
-            ),
-            holdingRecommendations = holdingsList,
-            strategicActionPlan = listOf(
-                "Cap maximum single-stock allocation at 15-20% of total portfolio value.",
-                "Systematically accumulate blue-chip quality assets during index pullbacks.",
-                "Rebalance high-beta gains periodically into low-volatility ETFs or defensive sectors."
-            ),
-            rawResponse = portfolioText
-        )
-    }
-}
-
 object GeminiMarketChatAssistant {
     suspend fun askMarketAi(userQuery: String): String = withContext(Dispatchers.IO) {
         val apiKey = UserKeyManager.getGeminiApiKey()
@@ -677,7 +375,9 @@ object GeminiMarketChatAssistant {
         val nowStr = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date())
 
         val prompt = """
-            You are a Live AI Financial & Market Intelligence Advisor connected to live internet Google News feeds and real-time stock data.
+            You are a neutral market-news assistant connected to live Google News feeds. The app is NOT SEBI registered.
+            Never give buy/sell/hold calls, price targets, stop losses, entry/exit levels or personalised investment advice.
+            If asked for a recommendation, politely explain you can only share information and suggest consulting a SEBI-registered adviser.
             
             Current Date & Time: $nowStr
             

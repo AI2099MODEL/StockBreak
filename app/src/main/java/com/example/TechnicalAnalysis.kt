@@ -290,7 +290,7 @@ object TechnicalAnalysis {
             val prevTrend = trend[trend.size - 2]
             
             if (currentTrend == 1 && prevTrend == -1) {
-                return Triple(true, "SuperTrend Buy Signal", 30)
+                return Triple(true, "SuperTrend Turned Up", 30)
             } else if (currentTrend == 1) {
                 return Triple(true, "SuperTrend Bullish", 10)
             }

@@ -148,13 +148,9 @@ fun TopScrollingTickerBanner() {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                TickerItem(tag = "NIFTY", text = "Bullish Momentum Above 24,800", isUp = true)
-                TickerItem(tag = "RELIANCE", text = "Q1 Revenue up +11.5% YoY • Strong Buy Signal", isUp = true)
-                TickerItem(tag = "TCS", text = "Breakout Score 82.5/100 • AI Growth Surge", isUp = true)
-                TickerItem(tag = "BANKNIFTY", text = "Key Support Level 51,200", isUp = false)
-                TickerItem(tag = "DISCLAIMER", text = "Educational & Informational Purpose Only • Not SEBI Registered Advice", isUp = null)
-                TickerItem(tag = "HDFCBANK", text = "Ex-Dividend Date Approaching", isUp = true)
-                TickerItem(tag = "INFY", text = "Cloud Migration Partnership Deal Signed", isUp = true)
+                TickerItem(tag = "DISCLAIMER", text = "Educational & Informational Purpose Only • Not SEBI Registered • Not Investment Advice", isUp = null)
+                TickerItem(tag = "DATA", text = "Prices from public market data feeds and may be delayed", isUp = null)
+                TickerItem(tag = "INFO", text = "Stock screener: shows price trends and indicator values only", isUp = null)
             }
         }
     }
@@ -493,6 +489,10 @@ fun MainApp() {
                     if (screen == Screen.LIVE) {
                         requestAnalysisScreen(null)
                     } else {
+                        if (currentScreen == Screen.LIVE) {
+                            // Natural break: leaving the Analysis screen. Frequency-capped (5 min) inside the manager.
+                            InterstitialAdManager.showAd(adContext.findActivity() ?: adContext)
+                        }
                         currentScreen = screen
                     }
                 }
@@ -544,10 +544,7 @@ fun AdBannerView(
                     this.adUnitId = currentAdUnitId
                     adListener = object : com.google.android.gms.ads.AdListener() {
                         override fun onAdFailedToLoad(loadAdError: LoadAdError) {
-                            // Fallback to Google sample test banner ad unit if custom ad unit has no fill during dev/testing
-                            if (currentAdUnitId != "ca-app-pub-3940256099942544/6300978111") {
-                                currentAdUnitId = "ca-app-pub-3940256099942544/6300978111"
-                            }
+                            // No fill: leave the space empty (never swap in Google test ads in production).
                         }
                     }
                     loadAd(AdRequest.Builder().build())
@@ -574,10 +571,7 @@ fun NativeAdViewComposable(
                 }
                 .withAdListener(object : com.google.android.gms.ads.AdListener() {
                     override fun onAdFailedToLoad(loadAdError: LoadAdError) {
-                        // If live custom ad unit returns no fill during testing, retry with Google Test Native Unit ID
-                        if (targetId != "ca-app-pub-3940256099942544/2247696110") {
-                            loadNativeAd("ca-app-pub-3940256099942544/2247696110")
-                        }
+                        // No fill: show nothing (never swap in Google test ads in production).
                     }
                 })
                 .withNativeAdOptions(NativeAdOptions.Builder().build())
@@ -722,7 +716,12 @@ object InterstitialAdManager {
     private var lastAdShowTime = 0L
     private const val AD_INTERVAL_MS = 5 * 60 * 1000L // 5 minutes
 
-    fun loadAd(context: Context, adUnitId: String = "ca-app-pub-8815300826143812/9903865584") { // Using a generic test or same ID, let's fallback to real test ID if fails
+    // Paste a real INTERSTITIAL ad unit ID from AdMob here. Left blank on purpose:
+    // the old value (/9903865584) is a Native ad unit, which must not be used for interstitials.
+    const val INTERSTITIAL_AD_UNIT_ID = ""
+
+    fun loadAd(context: Context, adUnitId: String = INTERSTITIAL_AD_UNIT_ID) {
+        if (adUnitId.isBlank()) return
         if (mInterstitialAd != null) return
         val adRequest = AdRequest.Builder().build()
         InterstitialAd.load(
@@ -735,10 +734,6 @@ object InterstitialAdManager {
                 }
                 override fun onAdFailedToLoad(loadAdError: LoadAdError) {
                     mInterstitialAd = null
-                    // Fallback to Google sample test interstitial ad unit if custom ad unit has no fill
-                    if (adUnitId != "ca-app-pub-3940256099942544/1033173712") {
-                        loadAd(context, "ca-app-pub-3940256099942544/1033173712")
-                    }
                 }
             }
         )
@@ -1194,25 +1189,9 @@ fun DashboardScreen(
                 Text(text = "Top Breakouts", fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
 
-            Button(
-                onClick = { homeTab = "PERFORMANCE" },
-                modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (homeTab == "PERFORMANCE") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = if (homeTab == "PERFORMANCE") MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                ),
-                border = if (homeTab == "PERFORMANCE") null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Icon(imageVector = Icons.Default.TrendingUp, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(text = "Breakout P&L (1W)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
         }
 
-        if (homeTab == "PERFORMANCE") {
-            BreakoutPerformanceSection(modifier = Modifier.weight(1f))
-        } else {
+        run {
             // Main Content
             Column(
                 modifier = Modifier
@@ -1246,7 +1225,7 @@ fun DashboardScreen(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         AnimatedHeadingText(
-                            text = "Today's Top 15 Breakout Stocks",
+                            text = "Stocks Breaking Out Today (Screener)",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = 1,
@@ -1981,7 +1960,7 @@ fun RecommendationTableHeader() {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                "Stock / Signal",
+                "Stock / Trend",
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1996,7 +1975,7 @@ fun RecommendationTableHeader() {
                 textAlign = TextAlign.End
             )
             Text(
-                "Target 1",
+                "Prev Close",
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -2004,7 +1983,7 @@ fun RecommendationTableHeader() {
                 textAlign = TextAlign.End
             )
             Text(
-                "Target 2",
+                "Change",
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -2012,7 +1991,7 @@ fun RecommendationTableHeader() {
                 textAlign = TextAlign.End
             )
             Text(
-                "Stop Loss",
+                "Change %",
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -2033,8 +2012,8 @@ fun RecommendationTableRow(res: ScanResult, index: Int, onSymbolSelected: (Strin
     }
 
     val signalColor = when(res.signalStrength) {
-        "STRONG BUY", "BUY", "STRONG BREAKOUT" -> Color(0xFF10B981)
-        "SELL", "WEAK/SELL" -> Color(0xFFEF4444)
+        "PRICE BREAKOUT", "UPTREND", "MILD UPTREND" -> Color(0xFF10B981)
+        "DOWNTREND" -> Color(0xFFEF4444)
         else -> Color(0xFFF59E0B)
     }
 
@@ -2085,7 +2064,7 @@ fun RecommendationTableRow(res: ScanResult, index: Int, onSymbolSelected: (Strin
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = "Diff: $diffText",
+                text = "Since then: $diffText",
                 fontSize = 8.sp,
                 fontWeight = FontWeight.Bold,
                 color = diffColor
@@ -2101,26 +2080,26 @@ fun RecommendationTableRow(res: ScanResult, index: Int, onSymbolSelected: (Strin
             textAlign = TextAlign.End
         )
         Text(
-            text = res.target1?.let { "₹${Math.round(it)}" } ?: "-",
+            text = if (res.previousClose > 0) "₹${Math.round(res.previousClose)}" else "-",
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
-            color = Color(0xFF10B981),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(0.17f),
             textAlign = TextAlign.End
         )
         Text(
-            text = res.target2?.let { "₹${Math.round(it)}" } ?: "-",
+            text = "%+.2f".format(res.change),
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
-            color = Color(0xFF10B981),
+            color = if (res.change >= 0) Color(0xFF10B981) else Color(0xFFEF4444),
             modifier = Modifier.weight(0.17f),
             textAlign = TextAlign.End
         )
         Text(
-            text = res.stopLoss?.let { "₹${Math.round(it)}" } ?: "-",
+            text = "%+.2f%%".format(res.changePercent),
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
-            color = Color(0xFFEF4444),
+            color = if (res.changePercent >= 0) Color(0xFF10B981) else Color(0xFFEF4444),
             modifier = Modifier.weight(0.17f),
             textAlign = TextAlign.End
         )

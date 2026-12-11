@@ -25,7 +25,8 @@ class MyApplication : Application() {
         createNotificationChannel()
         WorkerUtils.schedulePriceAlertWorker(this)
         WorkerUtils.scheduleDividendWorker(this)
-        WorkerUtils.scheduleBreakoutPerformanceWorker(this)
+        // The breakout "P&L / target hit" tracker was removed (not SEBI registered). Stop any old scheduled job.
+        androidx.work.WorkManager.getInstance(this).cancelUniqueWork("BreakoutPerformanceWorker")
     }
 
     private fun createNotificationChannel() {

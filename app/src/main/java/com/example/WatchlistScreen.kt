@@ -401,7 +401,7 @@ fun WatchlistScreen(
                                                     color = Color(0xFF10B981).copy(alpha = 0.15f)
                                                 ) {
                                                     Text(
-                                                        text = "TARGET HIT",
+                                                        text = "PRICE REACHED",
                                                         fontSize = 10.sp,
                                                         fontWeight = FontWeight.ExtraBold,
                                                         color = Color(0xFF10B981),
@@ -459,7 +459,7 @@ fun WatchlistScreen(
                                         ) {
                                             Column(modifier = Modifier.padding(10.dp)) {
                                                 Text(
-                                                    text = "TARGET PRICE",
+                                                    text = "ALERT PRICE",
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -886,7 +886,7 @@ private fun AddPriceAlertAiDialog(
                             // Quick Target Price Presets (+2%, +5%, +10%, -2%, -5%)
                             if (fetchedPrice != null) {
                                 Spacer(modifier = Modifier.height(6.dp))
-                                Text("Quick Target Presets:", fontSize = 10.sp, color = Color(0xFF166534), fontWeight = FontWeight.SemiBold)
+                                Text("Quick Presets:", fontSize = 10.sp, color = Color(0xFF166534), fontWeight = FontWeight.SemiBold)
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -928,7 +928,7 @@ private fun AddPriceAlertAiDialog(
                 OutlinedTextField(
                     value = targetPriceInput,
                     onValueChange = { targetPriceInput = it },
-                    label = { Text("Target Price (₹)") },
+                    label = { Text("Alert Price (₹)") },
                     placeholder = { Text("e.g. 1050.00") },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),

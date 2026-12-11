@@ -150,11 +150,11 @@ object StockScanner {
             
             val isBtstCandidate = (isGenuineBreakout || score >= 55) && (changePercent >= 0.2 || signals.contains("Volume") || signals.contains("SuperTrend") || signals.contains("RSI"))
 
-            val strength = if (isGenuineBreakout) "STRONG BREAKOUT"
-                else if (score >= 80) "STRONG BUY"
-                else if (score >= 50) "BUY"
-                else if (score > 0) "MILD BUY"
-                else "NEUTRAL/WEAK"
+            // Neutral, factual trend tags only (no buy/sell calls).
+            val strength = if (isGenuineBreakout) "PRICE BREAKOUT"
+                else if (score >= 50) "UPTREND"
+                else if (score > 0) "MILD UPTREND"
+                else "NO CLEAR TREND"
 
             ScanResult(
                 ticker = ticker,

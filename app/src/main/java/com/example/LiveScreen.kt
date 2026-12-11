@@ -154,7 +154,7 @@ fun LiveScreen(modifier: Modifier = Modifier, initialSymbol: String? = null) {
     
     var activeSymbol by remember { mutableStateOf(initialSymbol ?: "") }
     var searchInput by remember { mutableStateOf("") }
-    var activeAnalysisMode by remember { mutableStateOf(if (!initialSymbol.isNullOrEmpty()) 1 else 0) } // 0: Portfolio Analysis, 1: Single Stock AI
+    val activeAnalysisMode = 1 // Single stock analysis only (portfolio advice feature removed)
 
     LaunchedEffect(initialSymbol) {
         if (!initialSymbol.isNullOrEmpty()) {
@@ -385,82 +385,7 @@ fun LiveScreen(modifier: Modifier = Modifier, initialSymbol: String? = null) {
             .background(MaterialTheme.colorScheme.background)
             .padding(14.dp)
     ) {
-        // Analysis Mode Switcher Tabs (Portfolio Level vs Single Stock)
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 8.dp),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (activeAnalysisMode == 0) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { activeAnalysisMode = 0 }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(vertical = 10.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PieChart,
-                            contentDescription = null,
-                            tint = if (activeAnalysisMode == 0) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Portfolio Analysis",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (activeAnalysisMode == 0) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (activeAnalysisMode == 1) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { activeAnalysisMode = 1 }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(vertical = 10.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ShowChart,
-                            contentDescription = null,
-                            tint = if (activeAnalysisMode == 1) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Single Stock AI",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (activeAnalysisMode == 1) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-
-        if (activeAnalysisMode == 0) {
-            PortfolioAnalysisView()
-        } else {
+        run {
             Column(modifier = Modifier.fillMaxSize()) {
         // Stock Search Bar at Top with Name & Symbol Auto-complete
         Column(modifier = Modifier.padding(bottom = 12.dp)) {
@@ -666,7 +591,7 @@ fun LiveScreen(modifier: Modifier = Modifier, initialSymbol: String? = null) {
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Type any NSE or BSE stock ticker above (e.g. RELIANCE, TATAMOTORS) for instant AI recommendations.",
+                        text = "Type any NSE or BSE stock ticker above (e.g. RELIANCE, TATAMOTORS) to see its price trend, indicator values and an AI news summary.",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp)
@@ -759,8 +684,8 @@ fun LiveScreen(modifier: Modifier = Modifier, initialSymbol: String? = null) {
             ) {
                 // AI RECOMMENDATION BANNER
                 val recColor = when (aiResult?.recommendation) {
-                    "STRONG BUY", "BUY" -> Color(0xFF10B981)
-                    "STRONG SELL", "SELL" -> Color(0xFFEF4444)
+                    "UPTREND" -> Color(0xFF10B981)
+                    "DOWNTREND" -> Color(0xFFEF4444)
                     else -> Color(0xFFF59E0B)
                 }
 
@@ -789,7 +714,7 @@ fun LiveScreen(modifier: Modifier = Modifier, initialSymbol: String? = null) {
                             )
                             Column {
                                 Text(
-                                    "AI RECOMMENDATION",
+                                    "PRICE TREND (TODAY)",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = recColor
@@ -809,64 +734,6 @@ fun LiveScreen(modifier: Modifier = Modifier, initialSymbol: String? = null) {
                                 color = recColor,
                                 strokeWidth = 2.5.dp
                             )
-                        } else if (aiResult != null) {
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = recColor
-                            ) {
-                                Text(
-                                    text = "${aiResult?.confidenceScore}% Confidence",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // DEEP DIVE ANALYTICS & PRICE PROJECTIONS CARD (NO TARGETS OR SL)
-                if (activeScanResult != null || activeStock != null) {
-                    val cmp = activeStock?.price?.takeIf { it > 0.0 }
-                        ?: activeScanResult?.price?.takeIf { it > 0.0 }
-                        ?: 1000.0
-                    val nearUpside = cmp * 1.045
-                    val nearDownside = cmp * 0.955
-
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.padding(bottom = 8.dp)
-                            ) {
-                                Icon(Icons.Default.Analytics, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                Text("Deep Dive Analytics & Price Projections", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("CMP", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text("₹${Math.round(cmp)}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-                                }
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("Near Upside", fontSize = 10.sp, color = Color(0xFF10B981))
-                                    Text("₹${Math.round(nearUpside)} (+4.5%)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
-                                }
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("Near Downside", fontSize = 10.sp, color = Color(0xFFEF4444))
-                                    Text("₹${Math.round(nearDownside)} (-4.5%)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFEF4444))
-                                }
-                            }
                         }
                     }
                 }
@@ -940,7 +807,7 @@ fun SponsoredVideosSection(symbol: String) {
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("Sponsored Learning", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+        Text("Learning Videos (YouTube)", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
         videos.forEach { (title, url) ->
             Surface(
                 onClick = { 
@@ -1373,7 +1240,7 @@ fun VideoGuideCard() {
                         text = when {
                             secondsElapsed < 5 -> "📊 Analyzing Momentum & Volume Trends..."
                             secondsElapsed < 10 -> "🤖 Running Deep Analysis Insights..."
-                            else -> "⚡ Reviewing Near Upside & Near Downside Levels..."
+                            else -> "⚡ Summarising recent news..."
                         },
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
