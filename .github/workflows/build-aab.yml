@@ -62,7 +62,7 @@ jobs:
       - name: Upload AAB artifact
         uses: actions/upload-artifact@v4
         with:
-          name: StockBreak-9.0-release-aab
+          name: StockBreak-release-aab
           path: app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
           retention-days: 14
