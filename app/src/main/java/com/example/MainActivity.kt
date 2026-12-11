@@ -716,9 +716,8 @@ object InterstitialAdManager {
     private var lastAdShowTime = 0L
     private const val AD_INTERVAL_MS = 5 * 60 * 1000L // 5 minutes
 
-    // Paste a real INTERSTITIAL ad unit ID from AdMob here. Left blank on purpose:
-    // the old value (/9903865584) is a Native ad unit, which must not be used for interstitials.
-    const val INTERSTITIAL_AD_UNIT_ID = ""
+    // Real Interstitial ad unit (the old value /9903865584 was the Native unit by mistake).
+    const val INTERSTITIAL_AD_UNIT_ID = "ca-app-pub-8815300826143812/3975996225"
 
     fun loadAd(context: Context, adUnitId: String = INTERSTITIAL_AD_UNIT_ID) {
         if (adUnitId.isBlank()) return
@@ -2080,7 +2079,7 @@ fun RecommendationTableRow(res: ScanResult, index: Int, onSymbolSelected: (Strin
             textAlign = TextAlign.End
         )
         Text(
-            text = if (res.previousClose > 0) "₹${Math.round(res.previousClose)}" else "-",
+            text = res.previousClose?.takeIf { it > 0 }?.let { "₹${Math.round(it)}" } ?: "-",
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
