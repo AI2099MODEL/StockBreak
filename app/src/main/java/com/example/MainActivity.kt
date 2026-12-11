@@ -325,16 +325,36 @@ fun MainApp() {
             UserProfileDialog(onDismiss = { showAuthDialog = false })
         }
 
+        val adContext = LocalContext.current
         if (showRewardedAdDialog) {
             RewardedAdPromptDialog(
-                onDismiss = { showRewardedAdDialog = false },
+                onDismiss = {
+                    // User declined: no ad is shown and no reward is given.
+                    showRewardedAdDialog = false
+                    pendingAnalysisSymbol = null
+                },
                 onWatchAdClicked = {
                     showRewardedAdDialog = false
-                    if (pendingAnalysisSymbol != null) {
-                        selectedSymbol = pendingAnalysisSymbol
+                    val openAnalysis = {
+                        if (pendingAnalysisSymbol != null) {
+                            selectedSymbol = pendingAnalysisSymbol
+                        }
                         pendingAnalysisSymbol = null
+                        currentScreen = Screen.LIVE
                     }
-                    currentScreen = Screen.LIVE
+                    RewardedInterstitialAdManager.showAd(adContext.findActivity()) { earnedReward, adWasShown ->
+                        if (earnedReward || !adWasShown) {
+                            // Reward only when AdMob confirms it. If no ad was available, don't block the user.
+                            openAnalysis()
+                        } else {
+                            pendingAnalysisSymbol = null
+                            android.widget.Toast.makeText(
+                                adContext,
+                                "The ad was closed before the end, so Analysis wasn't opened. You can try again any time.",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
                 }
             )
         }
@@ -754,119 +774,84 @@ object InterstitialAdManager {
 }
 
 object RewardedInterstitialAdManager {
+    private const val AD_UNIT_ID = "ca-app-pub-8815300826143812/6614437392"
     private var mRewardedInterstitialAd: RewardedInterstitialAd? = null
+    private var isLoading = false
 
-    fun loadAd(context: Context, adUnitId: String = "ca-app-pub-8815300826143812/6614437392") {
-        if (mRewardedInterstitialAd != null) return
-        val adRequest = AdRequest.Builder().build()
+    fun loadAd(context: Context) {
+        if (mRewardedInterstitialAd != null || isLoading) return
+        isLoading = true
         RewardedInterstitialAd.load(
             context,
-            adUnitId,
-            adRequest,
+            AD_UNIT_ID,
+            AdRequest.Builder().build(),
             object : RewardedInterstitialAdLoadCallback() {
                 override fun onAdLoaded(ad: RewardedInterstitialAd) {
                     mRewardedInterstitialAd = ad
+                    isLoading = false
                 }
                 override fun onAdFailedToLoad(error: LoadAdError) {
                     mRewardedInterstitialAd = null
-                    if (adUnitId != "ca-app-pub-3940256099942544/5354046379") {
-                        loadAd(context, "ca-app-pub-3940256099942544/5354046379")
-                    }
+                    isLoading = false
                 }
             }
         )
     }
 
-    fun showAd(context: Context, onComplete: () -> Unit) {
-        val activity = context as? android.app.Activity
-
-        if (mRewardedInterstitialAd != null && activity != null) {
-            mRewardedInterstitialAd?.fullScreenContentCallback = object : com.google.android.gms.ads.FullScreenContentCallback() {
-                override fun onAdDismissedFullScreenContent() {
-                    mRewardedInterstitialAd = null
-                    loadAd(context)
-                    onComplete()
-                }
-                override fun onAdFailedToShowFullScreenContent(error: com.google.android.gms.ads.AdError) {
-                    mRewardedInterstitialAd = null
-                    loadAd(context)
-                    onComplete()
-                }
+    /**
+     * Shows the rewarded ad only after the user has chosen to watch it.
+     * onResult(earnedReward, adWasShown):
+     *  - earnedReward is true only when AdMob reports the reward (onUserEarnedReward).
+     *  - adWasShown is false when no ad was available, so the caller can decide not to block the user.
+     */
+    fun showAd(activity: android.app.Activity?, onResult: (earnedReward: Boolean, adWasShown: Boolean) -> Unit) {
+        val ad = mRewardedInterstitialAd
+        if (ad == null || activity == null) {
+            if (activity != null) loadAd(activity)
+            onResult(false, false)
+            return
+        }
+        var earned = false
+        ad.fullScreenContentCallback = object : com.google.android.gms.ads.FullScreenContentCallback() {
+            override fun onAdDismissedFullScreenContent() {
+                mRewardedInterstitialAd = null
+                loadAd(activity)
+                onResult(earned, true)
             }
-            mRewardedInterstitialAd?.show(activity) { rewardItem ->
-                // User earned reward
+            override fun onAdFailedToShowFullScreenContent(error: com.google.android.gms.ads.AdError) {
+                mRewardedInterstitialAd = null
+                loadAd(activity)
+                onResult(false, false)
             }
-        } else if (activity != null) {
-            val adRequest = AdRequest.Builder().build()
-            RewardedInterstitialAd.load(
-                activity,
-                "ca-app-pub-8815300826143812/6614437392",
-                adRequest,
-                object : RewardedInterstitialAdLoadCallback() {
-                    override fun onAdLoaded(ad: RewardedInterstitialAd) {
-                        mRewardedInterstitialAd = ad
-                        ad.fullScreenContentCallback = object : com.google.android.gms.ads.FullScreenContentCallback() {
-                            override fun onAdDismissedFullScreenContent() {
-                                mRewardedInterstitialAd = null
-                                loadAd(activity)
-                                onComplete()
-                            }
-                            override fun onAdFailedToShowFullScreenContent(error: com.google.android.gms.ads.AdError) {
-                                mRewardedInterstitialAd = null
-                                loadAd(activity)
-                                onComplete()
-                            }
-                        }
-                        ad.show(activity) {}
-                    }
-                    override fun onAdFailedToLoad(error: LoadAdError) {
-                        RewardedInterstitialAd.load(
-                            activity,
-                            "ca-app-pub-3940256099942544/5354046379",
-                            adRequest,
-                            object : RewardedInterstitialAdLoadCallback() {
-                                override fun onAdLoaded(ad: RewardedInterstitialAd) {
-                                    ad.fullScreenContentCallback = object : com.google.android.gms.ads.FullScreenContentCallback() {
-                                        override fun onAdDismissedFullScreenContent() {
-                                            loadAd(activity)
-                                            onComplete()
-                                        }
-                                        override fun onAdFailedToShowFullScreenContent(error: com.google.android.gms.ads.AdError) {
-                                            loadAd(activity)
-                                            onComplete()
-                                        }
-                                    }
-                                    ad.show(activity) {}
-                                }
-                                override fun onAdFailedToLoad(err: LoadAdError) {
-                                    onComplete()
-                                }
-                            }
-                        )
-                    }
-                }
-            )
-        } else {
-            onComplete()
+        }
+        ad.show(activity) { _ ->
+            earned = true
         }
     }
 }
 
+fun Context.findActivity(): android.app.Activity? {
+    var ctx: Context? = this
+    while (ctx is android.content.ContextWrapper) {
+        if (ctx is android.app.Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
+}
+
+/**
+ * Opt-in screen shown BEFORE any rewarded ad (AdMob "Rewards implementation - User choice").
+ * It says what the reward is, that watching is optional, and gives a clear "No thanks" option.
+ * Nothing plays unless the user taps "Watch ad".
+ */
 @Composable
 fun RewardedAdPromptDialog(
     onDismiss: () -> Unit,
     onWatchAdClicked: () -> Unit
 ) {
-    val context = LocalContext.current
-    var isAdPlaying by remember { mutableStateOf(false) }
-    var secondsRemaining by remember { mutableStateOf(15) }
-    val coroutineScope = rememberCoroutineScope()
-
     Dialog(
-        onDismissRequest = {
-            if (!isAdPlaying) onDismiss()
-        },
-        properties = DialogProperties(dismissOnBackPress = !isAdPlaying, dismissOnClickOutside = !isAdPlaying)
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true)
     ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
@@ -882,149 +867,90 @@ fun RewardedAdPromptDialog(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (isAdPlaying) {
-                    Surface(
-                        shape = CircleShape,
-                        color = Color(0xFF3B82F6).copy(alpha = 0.15f),
-                        modifier = Modifier.size(56.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                            Text(
-                                text = "${secondsRemaining}s",
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF2563EB)
-                            )
-                        }
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(56.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Icon(
+                            imageVector = Icons.Default.PlayCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(32.dp)
+                        )
                     }
+                }
 
-                    Text(
-                        text = "Playing 15-Second Premium Video Ad",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center
-                    )
+                Text(
+                    text = "Watch an ad to open Analysis?",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center
+                )
 
-                    Text(
-                        text = "Please stay on screen while the 15-second video ad finishes to unlock your Premium Analysis.",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
+                Text(
+                    text = "This is optional. If you watch a short video ad to the end, you get the reward below. You can say No thanks and keep using the rest of the app.",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
 
-                    LinearProgressIndicator(
-                        progress = { (15 - secondsRemaining) / 15f },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp)),
-                        color = Color(0xFF2563EB),
-                        trackColor = Color(0xFF2563EB).copy(alpha = 0.2f)
-                    )
-                } else {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(56.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                            Icon(
-                                imageVector = Icons.Default.PlayCircle,
-                                contentDescription = "Watch Ad",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(32.dp)
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "Unlock Premium Analysis",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Text(
-                        text = "Watch a full 15-second video ad to unlock real-time technical breakout indicators, RSI, MACD & live price charts.",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color(0xFF10B981).copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.3f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Star,
-                                contentDescription = null,
-                                tint = Color(0xFF059669),
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Reward: Full Access to Technical Analysis",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF059669)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFF10B981).copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.3f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
                     ) {
-                        OutlinedButton(
-                            onClick = onDismiss,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Text("Cancel", fontSize = 13.sp)
-                        }
+                        Icon(
+                            imageVector = Icons.Default.Star,
+                            contentDescription = null,
+                            tint = Color(0xFF059669),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Reward: open the Analysis screen (charts, RSI, MACD) for this stock",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF059669),
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
 
-                        Button(
-                            onClick = {
-                                isAdPlaying = true
-                                secondsRemaining = 15
+                Spacer(modifier = Modifier.height(4.dp))
 
-                                val startTime = System.currentTimeMillis()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("No thanks", fontSize = 13.sp)
+                    }
 
-                                RewardedInterstitialAdManager.showAd(context) {
-                                    // Ad playback finished or dismissed
-                                }
-
-                                coroutineScope.launch {
-                                    while (secondsRemaining > 0) {
-                                        kotlinx.coroutines.delay(1000)
-                                        secondsRemaining -= 1
-                                    }
-                                    isAdPlaying = false
-                                    onWatchAdClicked()
-                                }
-                            },
-                            modifier = Modifier.weight(1.3f),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Watch 15s Ad", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
+                    Button(
+                        onClick = onWatchAdClicked,
+                        modifier = Modifier.weight(1.3f),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Watch ad", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -1043,31 +969,11 @@ fun loadAndShowAppOpenAd(
         adRequest,
         object : AppOpenAd.AppOpenAdLoadCallback() {
             override fun onAdLoaded(appOpenAd: AppOpenAd) {
-                appOpenAd.fullScreenContentCallback = object : com.google.android.gms.ads.FullScreenContentCallback() {
-                    override fun onAdShowedFullScreenContent() {
-                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                            try {
-                                if (!activity.isFinishing && !activity.isDestroyed) {
-                                    val intent = android.content.Intent(activity, activity::class.java).apply {
-                                        addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                                        addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                                    }
-                                    activity.startActivity(intent)
-                                }
-                            } catch (e: Exception) {
-                                e.printStackTrace()
-                            }
-                        }, 10000)
-                    }
-                }
                 appOpenAd.show(activity)
             }
 
             override fun onAdFailedToLoad(loadAdError: LoadAdError) {
-                // Fallback to official Google App Open Test Ad Unit ID if custom ad unit returns no fill during testing
-                if (adUnitId != "ca-app-pub-3940256099942544/9257395921") {
-                    loadAndShowAppOpenAd(activity, "ca-app-pub-3940256099942544/9257395921")
-                }
+                // No fill: just skip the app open ad.
             }
         }
     )
